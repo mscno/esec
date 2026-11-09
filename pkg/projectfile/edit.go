@@ -23,8 +23,8 @@ func edit(raw []byte, orig, want *File) ([]byte, bool) {
 	if want.Run != orig.Run {
 		d.set("run", "environment_variable", want.Run.EnvironmentVariable)
 	}
-	if !slices.Equal(want.RecoveryRecipients, orig.RecoveryRecipients) {
-		d.setRaw("", "recovery_recipients", tomlStrings(want.RecoveryRecipients))
+	if w := want.named(want.RecoveryRecipients); !slices.Equal(w, orig.named(orig.RecoveryRecipients)) {
+		d.setRecipients("", "recovery_recipients", w)
 	}
 	if want.Files.Format != orig.Files.Format {
 		d.set("files", "format", want.Files.Format)
@@ -56,8 +56,8 @@ func edit(raw []byte, orig, want *File) ([]byte, bool) {
 		if w.Access != o.Access {
 			d.set(table, "access", w.Access)
 		}
-		if !slices.Equal(w.Recipients, o.Recipients) {
-			d.setRaw(table, "recipients", tomlStrings(w.Recipients))
+		if wn := want.named(w.Recipients); !slices.Equal(wn, orig.named(o.Recipients)) {
+			d.setRecipients(table, "recipients", wn)
 		}
 		if !slices.Equal(w.Readers, o.Readers) {
 			d.setRaw(table, "readers", tomlStrings(w.Readers))
@@ -147,25 +147,43 @@ func (d *doc) set(table, key, value string) {
 	d.setRaw(table, key, strconv.Quote(value))
 }
 
+// setRecipients sets a recipients list. A list written over several lines
+// stays so.
+func (d *doc) setRecipients(table, key string, entries []recipientEntry) {
+	multiline := false
+	if i, ok := d.find(table, key); ok {
+		multiline = valueEnd(d.lines, i) > i
+	}
+	d.setRaw(table, key, tomlRecipients(entries, multiline))
+}
+
+// find returns the line where key is set in table.
+func (d *doc) find(table, key string) (int, bool) {
+	start, end, found := d.table(table)
+	for i := start; found && i < end; i++ {
+		if m := keyLine.FindStringSubmatch(d.lines[i]); m != nil && m[1] == key {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 // setRaw sets key in table to a TOML value written out, or removes it for
 // "". It adds the table at the end when there is none.
 func (d *doc) setRaw(table, key, value string) {
 	start, end, found := d.table(table)
 	line := key + " = " + value + "\n"
-	for i := start; found && i < end; i++ {
-		m := keyLine.FindStringSubmatch(d.lines[i])
-		if m == nil || m[1] != key {
-			continue
-		}
+	if i, ok := d.find(table, key); ok {
+		last := valueEnd(d.lines, i)
 		if value == "" {
-			d.lines = append(d.lines[:i], d.lines[i+1:]...)
+			d.lines = append(d.lines[:i], d.lines[last+1:]...)
 			return
 		}
 		// Keep a trailing comment.
-		if c := trailingComment(d.lines[i]); c != "" {
+		if c := trailingComment(d.lines[last]); c != "" && last == i {
 			line = strings.TrimSuffix(line, "\n") + " " + c + "\n"
 		}
-		d.lines[i] = line
+		d.lines = append(d.lines[:i], append([]string{line}, d.lines[last+1:]...)...)
 		return
 	}
 	if value == "" {
@@ -209,6 +227,39 @@ func (d *doc) insert(start, end int, root bool, line string) {
 		d.lines[at-1] += "\n"
 	}
 	d.lines = append(d.lines[:at], append([]string{line}, d.lines[at:]...)...)
+}
+
+// valueEnd returns the last line of the value set on line i: i itself, or a
+// later line for an array or inline table that spans several. It skips
+// brackets in strings and comments.
+func valueEnd(lines []string, i int) int {
+	depth, started := 0, false
+	l := lines[i][strings.Index(lines[i], "=")+1:]
+	for j := i; j < len(lines); j++ {
+		if j > i {
+			l = lines[j]
+		}
+		for k := 0; k < len(l); k++ {
+			switch c := l[k]; c {
+			case '#':
+				k = len(l)
+			case '"', '\'':
+				for k++; k < len(l) && l[k] != c; k++ {
+					if c == '"' && l[k] == '\\' {
+						k++
+					}
+				}
+			case '[', '{':
+				depth, started = depth+1, true
+			case ']', '}':
+				depth--
+			}
+		}
+		if !started || depth <= 0 {
+			return j
+		}
+	}
+	return len(lines) - 1
 }
 
 // trailingComment returns the "# …" after a simple quoted value, if any.

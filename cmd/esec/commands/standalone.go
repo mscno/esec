@@ -469,8 +469,13 @@ func (c *RecipientsCmd) Run(ctx *cliCtx) error {
 		if t.PolicyStatus != "current" {
 			say(ctx, "Recipient metadata is %s; run esec plan to compare applied access.", t.PolicyStatus)
 		}
+		pf, _ := projectfile.Load(t.Root)
 		for _, r := range t.Recipients {
-			fmt.Println(r)
+			if name := pf.RecipientName(r); name != "" {
+				fmt.Printf("%s\t%s\n", r, name)
+			} else {
+				fmt.Println(r)
+			}
 		}
 		return nil
 	}
@@ -501,6 +506,7 @@ func (c *RecipientsCmd) Run(ctx *cliCtx) error {
 		}
 	}
 	plan := &AccessPlan{Project: t.Project, Hash: digest([]byte(t.Digest + strings.Join(rs, "\n"))), Environments: []EnvironmentPlan{item}}
+	plan.project, _ = projectfile.Load(t.Root)
 	if err := printAccessPlan(plan, false); err != nil {
 		return err
 	}

@@ -396,6 +396,15 @@ func recipientDifference(a, b []string) []string {
 	return out
 }
 
+// label returns a recipient followed by its esec.toml name, if any.
+// Names are labels only and never select access.
+func (p *AccessPlan) label(r string) string {
+	if name := p.project.RecipientName(r); name != "" {
+		return r + " (" + name + ")"
+	}
+	return r
+}
+
 func printAccessPlan(p *AccessPlan, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(os.Stdout).Encode(p)
@@ -404,13 +413,13 @@ func printAccessPlan(p *AccessPlan, asJSON bool) error {
 	for _, e := range p.Environments {
 		fmt.Printf("%s: %s (%s)\n", e.Environment, e.Action, e.Access)
 		for _, r := range e.Added {
-			fmt.Printf("  + %s\n", r)
+			fmt.Printf("  + %s\n", p.label(r))
 		}
 		for _, r := range e.Removed {
-			fmt.Printf("  - %s\n", r)
+			fmt.Printf("  - %s\n", p.label(r))
 		}
 		for _, r := range e.RecoveryRecipients {
-			fmt.Printf("  Recovery: %s\n", r)
+			fmt.Printf("  Recovery: %s\n", p.label(r))
 		}
 		if e.Action == "legacy" {
 			fmt.Printf("  Use esec adopt %s with existing local recovery access first.\n", e.Environment)
@@ -424,7 +433,7 @@ func printAccessPlan(p *AccessPlan, asJSON bool) error {
 		if e.Access == "production" && len(e.SoftwareRecipients) > 0 {
 			fmt.Println("  Software recipients (deployment or recovery) can decrypt without YubiKey touch:")
 			for _, r := range e.SoftwareRecipients {
-				fmt.Printf("    %s\n", r)
+				fmt.Printf("    %s\n", p.label(r))
 			}
 		}
 		if len(e.Removed) > 0 {

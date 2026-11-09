@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -266,5 +267,146 @@ func TestReadersRoundTrip(t *testing.T) {
 	}
 	if _, err := Parse([]byte("project = \"a/b\"\n[env.dev]\nreaders = [\"bad\\nname\"]\n")); err == nil {
 		t.Fatal("a reader with a newline was accepted")
+	}
+}
+
+func TestNamedRecipients(t *testing.T) {
+	src := `# esec project file
+project = "acme/store"
+recovery_recipients = [{ key = "age1rec", name = "paper backup" }]
+
+[env.dev]
+access = "development"
+# Who can read dev.
+recipients = [
+  { key = "age1yubikey1aaa", name = "mads yubikey # blue" }, # comment [x]
+  "age1bbb",
+  { name = "ci", key = 'age1ccc' },
+]
+guard = "none"
+
+[env.prod]
+access = "production"
+recipients = ["age1yubikey1aaa", "age1rec"]
+`
+	f, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs := f.Env["dev"].Recipients; !slices.Equal(rs, RecipientList{"age1yubikey1aaa", "age1bbb", "age1ccc"}) {
+		t.Fatalf("keys: %v", rs)
+	}
+	if !slices.Equal(f.RecoveryRecipients, RecipientList{"age1rec"}) {
+		t.Fatalf("recovery: %v", f.RecoveryRecipients)
+	}
+	// A name given once labels the key everywhere it appears.
+	for key, want := range map[string]string{"age1yubikey1aaa": "mads yubikey # blue", "age1ccc": "ci", "age1rec": "paper backup", "age1bbb": ""} {
+		if got := f.RecipientName(key); got != want {
+			t.Errorf("name of %s = %q, want %q", key, got, want)
+		}
+	}
+	if (*File)(nil).RecipientName("age1bbb") != "" {
+		t.Fatal("nil file named a recipient")
+	}
+
+	// An unrelated change keeps the file as written.
+	e := f.Env["dev"]
+	e.Guard = "touch"
+	f.Env["dev"] = e
+	out, err := f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(src, `guard = "none"`, `guard = "touch"`, 1); string(out) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+
+	// Changing a list rewrites only that list. Names follow their keys, even
+	// when the entry that named a key is removed; a multi-line list stays so.
+	f, err = Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e = f.Env["dev"]
+	e.Recipients = append(e.Recipients[1:], "age1ddd")
+	f.Env["dev"] = e
+	p := f.Env["prod"]
+	p.Recipients = append(p.Recipients, "age1ccc")
+	f.Env["prod"] = p
+	out, err = f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `# esec project file
+project = "acme/store"
+recovery_recipients = [{ key = "age1rec", name = "paper backup" }]
+
+[env.dev]
+access = "development"
+# Who can read dev.
+recipients = [
+  "age1bbb",
+  { key = "age1ccc", name = "ci" },
+  "age1ddd",
+]
+guard = "touch"
+
+[env.prod]
+access = "production"
+recipients = [
+  { key = "age1yubikey1aaa", name = "mads yubikey # blue" },
+  { key = "age1rec", name = "paper backup" },
+  { key = "age1ccc", name = "ci" },
+]
+`
+	if string(out) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestNamedRecipientsNewFileAndFallback(t *testing.T) {
+	// Dotted keys force a fresh rewrite; names must survive it.
+	f, err := Parse([]byte("project = \"a/b\"\nenv.dev.access = \"development\"\nenv.dev.recipients = [{ key = \"age1aaa\", name = \"mads\" }, \"age1bbb\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := f.Env["dev"]
+	e.Key = strings.Repeat("ab", 32)
+	f.Env["dev"] = e
+	out, err := f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Parse(out)
+	if err != nil || got.RecipientName("age1aaa") != "mads" || got.Env["dev"].Key != e.Key || !slices.Equal(got.Env["dev"].Recipients, RecipientList{"age1aaa", "age1bbb"}) {
+		t.Fatalf("fallback lost names: %v\n%s", err, out)
+	}
+	// Plain lists stay plain strings on one line.
+	f = &File{Project: "a/b", Env: map[string]Env{"dev": {Access: "development", Recipients: []string{"age1aaa", "age1bbb"}}}}
+	out, err = f.Marshal()
+	if err != nil || !strings.Contains(string(out), `recipients = ["age1aaa", "age1bbb"]`) {
+		t.Fatalf("new file: %v\n%s", err, out)
+	}
+}
+
+func TestNamedRecipientsRejectInvalid(t *testing.T) {
+	for _, bad := range []string{
+		`recipients = [{ name = "no key" }]`,
+		`recipients = [{ key = "age1a", name = "" }]`,
+		`recipients = [{ key = "age1a", name = "a\nb" }]`,
+		`recipients = [{ key = "age1a", label = "x" }]`,
+		`recipients = [{ key = "age1a", name = 3 }]`,
+		`recipients = [3]`,
+		`recipients = [{ key = "age1a", name = "x" }, { key = "age1a", name = "y" }]`,
+		`recipients = [{ key = "age1a", name = "x" }, { key = "age1b", name = "x" }]`,
+	} {
+		src := "project = \"a/b\"\n[env.dev]\naccess = \"development\"\n" + bad + "\n"
+		if _, err := Parse([]byte(src)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	// The same name for the same key across lists is fine.
+	if _, err := Parse([]byte("project = \"a/b\"\nrecovery_recipients = [{ key = \"age1a\", name = \"x\" }]\n[env.dev]\naccess = \"development\"\nrecipients = [{ key = \"age1a\", name = \"x\" }]\n")); err != nil {
+		t.Fatal(err)
 	}
 }

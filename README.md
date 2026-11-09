@@ -238,9 +238,9 @@ project = "acme/api"
 [env.dev]
 access = "development"
 recipients = [
-  "age1...",          # developer Mac
-  "age1...",          # Linux developer machine
-  "age1yubikey1...",   # recovery YubiKey
+  { key = "age1...", name = "mads mac" },
+  { key = "age1...", name = "linux dev box" },
+  { key = "age1yubikey1...", name = "recovery yubikey" },
 ]
 
 [env.test]
@@ -251,9 +251,18 @@ recipients = ["age1...", "age1...", "age1yubikey1..."]
 access = "production"
 recipients = [
   "age1yubikey1...",   # human access / recovery
-  "age1...",          # independent production deployment identity
+  { key = "age1...", name = "prod deploy" },
 ]
 ```
+
+Each recipient is either the bare public key or `{ key = "...", name = "..." }`,
+and one list may mix both. The name is only a label for people: it grants
+nothing, and access is always decided by the key. A key has at most one name
+in the file, and naming it once labels it everywhere, so `test` above shows the
+same names. `esec recipients ENV` prints a named key as `KEY<TAB>NAME`, and
+`plan` prints `KEY (NAME)`; `plan --json` carries only keys. Esec keeps the
+names when it rewrites a list. A name disappears with the last entry for its
+key. Older esec releases cannot read named entries.
 
 ```sh
 esec plan                  # no decryption, network, or hardware prompt

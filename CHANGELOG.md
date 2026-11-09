@@ -1,3 +1,7 @@
+# v0.25.0
+
+- Allow naming recipients in `esec.toml`: entries of `recipients` and `recovery_recipients` may be `{ key = "age1…", name = "…" }` beside bare keys. Names are labels only and grant no access; `recipients` and `plan` show them, and rewrites keep them. Multi-line recipient lists are now edited in place instead of rewriting the whole file.
+
 # v0.24.0
 
 - Add root `[workspace.members]` indexes over independent stores, with no inherited keys, recipients or policy.

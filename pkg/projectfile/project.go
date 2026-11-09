@@ -15,6 +15,10 @@
 //
 //	[env.dev]
 //	key = "a1b2…"
+//	recipients = [
+//	  { key = "age1…", name = "mads laptop" },
+//	  "age1…",
+//	]
 //
 //	[env.prod]
 //	key = "c3d4…"
@@ -26,6 +30,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,9 +66,12 @@ type File struct {
 	Run       Run        `toml:"run,omitempty"`
 	// RecoveryRecipients labels offline public recovery identities. It grants no access;
 	// each environment must explicitly include a recipient in its own list.
-	RecoveryRecipients []string       `toml:"recovery_recipients,omitempty"`
+	RecoveryRecipients RecipientList  `toml:"recovery_recipients,omitempty"`
 	Files              Files          `toml:"files,omitempty"`
 	Env                map[string]Env `toml:"env,omitempty"`
+
+	// names are the names recipients are given in the file, by key.
+	names map[string]string
 
 	// raw and orig are the file as read, so Save changes only what changed
 	// and keeps comments and layout.
@@ -91,8 +99,9 @@ type Env struct {
 	Run EnvRun `toml:"run,omitempty"`
 	// Recipients selects standalone age access. No broker or private-key
 	// fallback is permitted. Access describes the intended deployment context.
-	Recipients []string `toml:"recipients,omitempty"`
-	Access     string   `toml:"access,omitempty"`
+	// Entries may name their key for people (see RecipientList).
+	Recipients RecipientList `toml:"recipients,omitempty"`
+	Access     string        `toml:"access,omitempty"`
 	// Key is the environment's current public key (64 lowercase hex).
 	Key string `toml:"key,omitempty"`
 	// Guard is none (the default), session or touch.
@@ -290,13 +299,16 @@ func KeyringName(orgRepo string) string {
 func Parse(data []byte) (*File, error) {
 	var f File
 	var strict *toml.StrictMissingError
-	err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&f)
+	err := toml.NewDecoder(bytes.NewReader(data)).EnableUnmarshalerInterface().DisallowUnknownFields().Decode(&f)
 	if errors.As(err, &strict) {
 		for _, e := range strict.Errors {
 			f.unknown = append(f.unknown, strings.Join(e.Key(), "."))
 		}
 		f = File{unknown: f.unknown}
-		err = toml.Unmarshal(data, &f)
+		err = toml.NewDecoder(bytes.NewReader(data)).EnableUnmarshalerInterface().Decode(&f)
+	}
+	if err == nil {
+		f.names, err = readRecipientNames(data)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("invalid %s: %w", ProjectFileName, err)
@@ -332,6 +344,12 @@ func (f *File) Marshal() ([]byte, error) {
 	enc.SetIndentTables(false)
 	if err := enc.Encode(f); err != nil {
 		return nil, err
+	}
+	// The encoder writes recipients as bare keys; add their names.
+	if plain, err := Parse(buf.Bytes()); err == nil {
+		if out, ok := edit(buf.Bytes(), plain, f); ok {
+			return out, nil
+		}
 	}
 	return buf.Bytes(), nil
 }
@@ -375,7 +393,7 @@ func (f *File) Save(dir string) error {
 }
 
 func (f *File) clone() *File {
-	c := &File{Run: f.Run, RecoveryRecipients: slices.Clone(f.RecoveryRecipients), Project: f.Project, Files: f.Files, Env: make(map[string]Env, len(f.Env))}
+	c := &File{Run: f.Run, RecoveryRecipients: slices.Clone(f.RecoveryRecipients), Project: f.Project, Files: f.Files, Env: make(map[string]Env, len(f.Env)), names: maps.Clone(f.names)}
 	if f.Workspace != nil {
 		c.Workspace = &Workspace{Members: make(map[string]string)}
 		for name, path := range f.Workspace.Members {
@@ -391,16 +409,16 @@ func (f *File) clone() *File {
 	return c
 }
 
-// same reports whether two files say the same.
+// same reports whether two files say the same, recipient names included.
 func (f *File) same(o *File) bool {
 	if !sameWorkspace(f.Workspace, o.Workspace) {
 		return false
 	}
-	if f.Project != o.Project || f.Files != o.Files || f.Run != o.Run || !slices.Equal(f.RecoveryRecipients, o.RecoveryRecipients) {
+	if f.Project != o.Project || f.Files != o.Files || f.Run != o.Run || !slices.Equal(f.named(f.RecoveryRecipients), o.named(o.RecoveryRecipients)) {
 		return false
 	}
 	for k, v := range f.Env {
-		if !v.Equal(o.Env[k]) {
+		if !v.Equal(o.Env[k]) || !slices.Equal(f.named(v.Recipients), o.named(o.Env[k].Recipients)) {
 			return false
 		}
 	}

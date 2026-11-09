@@ -324,3 +324,71 @@ func TestCancelledApplyLeavesFilesUntouched(t *testing.T) {
 		t.Fatal("cancelled mutation changed ciphertext")
 	}
 }
+
+// nameRecipient names the first entry for key in esec.toml by hand.
+func nameRecipient(t *testing.T, path, key, name string) {
+	t.Helper()
+	data, err := os.ReadFile(path) //nolint:gosec // test fixture
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := `"` + key + `"`
+	named := strings.Replace(string(data), quoted, `{ key = `+quoted+`, name = "`+name+`" }`, 1)
+	if named == string(data) {
+		t.Fatalf("%s not in esec.toml:\n%s", key, data)
+	}
+	if err := os.WriteFile(path, []byte(named), 0600); err != nil { //nolint:gosec // test fixture
+		t.Fatal(err)
+	}
+}
+
+func TestRecipientNamesLabelOutput(t *testing.T) {
+	root, dev, _, ctx := standaloneFixture(t)
+	initStandalone(t, root, ctx)
+	linux, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Name the developer key inline, by hand, as a person would.
+	path := filepath.Join(root, projectfile.ProjectFileName)
+	nameRecipient(t, path, dev.Recipient().String(), "mads laptop")
+	initial, err := buildAccessPlan(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initial.changed() {
+		t.Fatal("naming a recipient changed access")
+	}
+
+	old, err := esec.ResolveRead(root, "dev", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	editRecipients(t, root, "dev", append(append([]string{}, old.Recipients...), linux.Recipient().String()))
+	nameRecipient(t, path, linux.Recipient().String(), "linux box")
+	pf, err := projectfile.Load(root)
+	if err != nil || pf.RecipientName(dev.Recipient().String()) != "mads laptop" {
+		t.Fatalf("saving the edit lost the name: %v", err)
+	}
+	plan, err := buildAccessPlan(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, errText := captureOutput(func() error { return printAccessPlan(plan, false) })
+	if errText != "" || !strings.Contains(out, "+ "+linux.Recipient().String()+" (linux box)\n") {
+		t.Fatalf("plan output lacks name: %q %q", out, errText)
+	}
+	out, errText = captureOutput(func() error { return printAccessPlan(plan, true) })
+	if errText != "" || strings.Contains(out, "mads laptop") {
+		t.Fatal("JSON plan should carry only recipients")
+	}
+	if err := (&ApplyCmd{Dir: root, Yes: true, PlanHash: plan.Hash}).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(root)
+	out, errText = captureOutput(func() error { return (&RecipientsCmd{File: "dev"}).Run(ctx) })
+	if errText != "" || !strings.Contains(out, dev.Recipient().String()+"\tmads laptop\n") || !strings.Contains(out, linux.Recipient().String()+"\tlinux box\n") {
+		t.Fatalf("recipients output: %q %q", out, errText)
+	}
+}
