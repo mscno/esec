@@ -147,14 +147,9 @@ func (d *doc) set(table, key, value string) {
 	d.setRaw(table, key, strconv.Quote(value))
 }
 
-// setRecipients sets a recipients list. A list written over several lines
-// stays so.
-func (d *doc) setRecipients(table, key string, entries []recipientEntry) {
-	multiline := false
-	if i, ok := d.find(table, key); ok {
-		multiline = valueEnd(d.lines, i) > i
-	}
-	d.setRaw(table, key, tomlRecipients(entries, multiline))
+// setRecipients sets a recipients list, one entry per line.
+func (d *doc) setRecipients(table, key string, entries []RecipientEntry) {
+	d.setRaw(table, key, FormatRecipients(entries))
 }
 
 // find returns the line where key is set in table.

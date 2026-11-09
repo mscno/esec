@@ -101,6 +101,7 @@ func (c *InitCmd) Run(ctx *cliCtx) error {
 		pf.Env[w.env] = projectfile.Env{Key: w.pub, Recipients: w.recipients, Access: access, Run: pf.Env[w.env].Run}
 		changes[w.path] = w.data
 	}
+	nameRecipients(pf)
 	marker, err := pf.Marshal()
 	if err != nil {
 		return err
@@ -446,6 +447,14 @@ func (c *RepairCmd) Run(ctx *cliCtx) error {
 	return nil
 }
 
+// nameRecipients labels recipients esec.toml leaves unnamed with the names
+// this machine's age.toml gives them. Names never change access.
+func nameRecipients(pf *projectfile.File) {
+	if cfg, err := config.Load(); err == nil {
+		pf.NameRecipients(cfg.Age.RecipientName)
+	}
+}
+
 // RecipientsCmd always rotates the Esec key. Removing recipients without
 // rotation would leave copied old private keys valid for future values.
 type RecipientsCmd struct {
@@ -649,6 +658,7 @@ func rotateStandaloneProject(ctx *cliCtx, t *esec.ReadTarget, rs []string, optio
 		pf.Env = map[string]projectfile.Env{}
 	}
 	pf.Env[t.Environment] = projectfile.Env{Key: pub, Recipients: rs, Access: t.Access, Run: pf.Env[t.Environment].Run}
+	nameRecipients(pf)
 	marker, err := pf.Marshal()
 	if err != nil {
 		return err

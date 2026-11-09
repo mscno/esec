@@ -132,14 +132,21 @@ func (c *IdentityListCmd) Run(_ *cliCtx) error {
 	if c.JSON {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"developer": cfg.Age.DeveloperRecipient, "yubikey": cfg.Age.YubiKeyRecipients, "recovery": cfg.Age.RecoveryRecipients})
 	}
+	show := func(role, r string) {
+		if name := cfg.Age.RecipientName(r); name != "" {
+			fmt.Printf("%-10s %s\t%s\n", role, r, name)
+		} else {
+			fmt.Printf("%-10s %s\n", role, r)
+		}
+	}
 	if cfg.Age.DeveloperRecipient != "" {
-		fmt.Printf("developer  %s\n", cfg.Age.DeveloperRecipient)
+		show("developer", cfg.Age.DeveloperRecipient)
 	}
 	for _, r := range cfg.Age.YubiKeyRecipients {
-		fmt.Printf("yubikey    %s\n", r)
+		show("yubikey", r)
 	}
 	for _, r := range cfg.Age.RecoveryRecipients {
-		fmt.Printf("recovery   %s\n", r)
+		show("recovery", r)
 	}
 	return nil
 }

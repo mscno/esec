@@ -260,9 +260,28 @@ and one list may mix both. The name is only a label for people: it grants
 nothing, and access is always decided by the key. A key has at most one name
 in the file, and naming it once labels it everywhere, so `test` above shows the
 same names. `esec recipients ENV` prints a named key as `KEY<TAB>NAME`, and
-`plan` prints `KEY (NAME)`; `plan --json` carries only keys. Esec keeps the
-names when it rewrites a list. A name disappears with the last entry for its
-key. Older esec releases cannot read named entries.
+`plan` prints `KEY (NAME)`; `plan --json` carries only keys. Esec writes every
+recipient list one entry per line, even a single key, and keeps the names. A
+name disappears with the last entry for its key. Older esec releases cannot
+read named entries.
+
+Name your own keys once in `~/.config/esec/age.toml`, with the same entries:
+
+```toml
+developer_recipient = { key = "age1...", name = "mads mac" }
+yubikey_recipients = [
+  { key = "age1yubikey1...", name = "mads yubikey blue" },
+  { key = "age1yubikey1...", name = "mads yubikey black" },
+]
+recovery_recipients = [
+  { key = "age1...", name = "mads paper backup" },
+]
+```
+
+Whenever esec writes `esec.toml` (`init`, `adopt`, `apply`, `recipients`), it
+names unnamed keys from `age.toml`. This machine's developer key is named
+`user@host` unless `age.toml` names it. Names already in `esec.toml` win, and
+a name another key already uses is skipped. `esec identity list` shows them.
 
 ```sh
 esec plan                  # no decryption, network, or hardware prompt

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -333,7 +334,8 @@ func nameRecipient(t *testing.T, path, key, name string) {
 		t.Fatal(err)
 	}
 	quoted := `"` + key + `"`
-	named := strings.Replace(string(data), quoted, `{ key = `+quoted+`, name = "`+name+`" }`, 1)
+	entry := regexp.MustCompile(`\{ key = ` + regexp.QuoteMeta(quoted) + `, name = "[^"]*" \}|` + regexp.QuoteMeta(quoted))
+	named := entry.ReplaceAllLiteralString(string(data), `{ key = `+quoted+`, name = "`+name+`" }`)
 	if named == string(data) {
 		t.Fatalf("%s not in esec.toml:\n%s", key, data)
 	}
@@ -350,6 +352,11 @@ func TestRecipientNamesLabelOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Name the developer key inline, by hand, as a person would.
+	// init names this machine's developer key user@host by default.
+	pf, err := projectfile.Load(root)
+	if err != nil || !strings.Contains(pf.RecipientName(dev.Recipient().String()), "@") {
+		t.Fatalf("developer key not named by default: %v", err)
+	}
 	path := filepath.Join(root, projectfile.ProjectFileName)
 	nameRecipient(t, path, dev.Recipient().String(), "mads laptop")
 	initial, err := buildAccessPlan(root, "")
@@ -366,7 +373,7 @@ func TestRecipientNamesLabelOutput(t *testing.T) {
 	}
 	editRecipients(t, root, "dev", append(append([]string{}, old.Recipients...), linux.Recipient().String()))
 	nameRecipient(t, path, linux.Recipient().String(), "linux box")
-	pf, err := projectfile.Load(root)
+	pf, err = projectfile.Load(root)
 	if err != nil || pf.RecipientName(dev.Recipient().String()) != "mads laptop" {
 		t.Fatalf("saving the edit lost the name: %v", err)
 	}

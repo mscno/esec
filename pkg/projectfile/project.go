@@ -345,8 +345,14 @@ func (f *File) Marshal() ([]byte, error) {
 	if err := enc.Encode(f); err != nil {
 		return nil, err
 	}
-	// The encoder writes recipients as bare keys; add their names.
+	// The encoder writes recipients on one line as bare keys: rewrite every
+	// list one entry per line, with names.
 	if plain, err := Parse(buf.Bytes()); err == nil {
+		plain.RecoveryRecipients = nil
+		for env, e := range plain.Env {
+			e.Recipients = nil
+			plain.Env[env] = e
+		}
 		if out, ok := edit(buf.Bytes(), plain, f); ok {
 			return out, nil
 		}

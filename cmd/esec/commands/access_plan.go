@@ -587,6 +587,7 @@ func applyAccessPlan(ctx *cliCtx, p *AccessPlan, encryptExisting bool, options e
 		p.project.Env[w.env] = projectfile.Env{Key: w.pub, Recipients: w.recipients, Access: access, Run: p.project.Env[w.env].Run}
 		changes[w.path] = w.data
 	}
+	nameRecipients(p.project)
 	marker, err := p.project.Marshal()
 	if err != nil {
 		return err

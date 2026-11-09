@@ -23,8 +23,9 @@ import (
 // list holds the keys; File.RecipientName returns a key's name.
 type RecipientList []string
 
-// recipientEntry is one entry of a recipients list as written.
-type recipientEntry struct{ Key, Name string }
+// RecipientEntry is one entry of a recipients list as written: a public key
+// and, optionally, the name people know it by.
+type RecipientEntry struct{ Key, Name string }
 
 // UnmarshalTOML accepts both entry forms and keeps the keys. Parse reads the
 // names separately (see readRecipientNames).
@@ -33,7 +34,7 @@ func (l *RecipientList) UnmarshalTOML(data []byte) error {
 	if err := toml.Unmarshal(append([]byte("v = "), data...), &v); err != nil {
 		return err
 	}
-	entries, err := parseRecipientEntries(v.V)
+	entries, err := ParseRecipientEntries(v.V)
 	if err != nil {
 		return err
 	}
@@ -45,38 +46,53 @@ func (l *RecipientList) UnmarshalTOML(data []byte) error {
 	return nil
 }
 
-// parseRecipientEntries reads the decoded entries of a recipients list.
-func parseRecipientEntries(raw []any) ([]recipientEntry, error) {
-	out := make([]recipientEntry, 0, len(raw))
+// ParseRecipientEntries reads the decoded entries of a recipients list.
+func ParseRecipientEntries(raw []any) ([]RecipientEntry, error) {
+	out := make([]RecipientEntry, 0, len(raw))
 	for _, item := range raw {
-		switch v := item.(type) {
-		case string:
-			out = append(out, recipientEntry{Key: v})
-		case map[string]any:
-			var e recipientEntry
-			for field, value := range v {
-				s, ok := value.(string)
-				switch {
-				case field == "key" && ok:
-					e.Key = s
-				case field == "name" && ok:
-					e.Name = s
-				default:
-					return nil, fmt.Errorf("recipient entries are a public key or { key = \"age1…\", name = \"…\" }, not %q", field)
-				}
-			}
-			if e.Key == "" {
-				return nil, errors.New("recipient entry without a key")
-			}
-			if strings.TrimSpace(e.Name) == "" || len(e.Name) > 128 || strings.IndexFunc(e.Name, func(c rune) bool { return c < 0x20 || c == 0x7f }) >= 0 {
-				return nil, fmt.Errorf("invalid recipient name %q: use up to 128 printable characters", e.Name)
-			}
-			out = append(out, e)
-		default:
-			return nil, errors.New("recipient entries are a public key or { key = \"age1…\", name = \"…\" }")
+		e, err := ParseRecipientEntry(item)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, e)
 	}
 	return out, nil
+}
+
+// ParseRecipientEntry reads one decoded entry: a public key string, or a
+// table with key and name.
+func ParseRecipientEntry(item any) (RecipientEntry, error) {
+	switch v := item.(type) {
+	case string:
+		return RecipientEntry{Key: v}, nil
+	case map[string]any:
+		var e RecipientEntry
+		for field, value := range v {
+			s, ok := value.(string)
+			switch {
+			case field == "key" && ok:
+				e.Key = s
+			case field == "name" && ok:
+				e.Name = s
+			default:
+				return e, fmt.Errorf("recipient entries are a public key or { key = \"age1…\", name = \"…\" }, not %q", field)
+			}
+		}
+		if e.Key == "" {
+			return e, errors.New("recipient entry without a key")
+		}
+		if !ValidRecipientName(e.Name) {
+			return e, fmt.Errorf("invalid recipient name %q: use up to 128 printable characters", e.Name)
+		}
+		return e, nil
+	}
+	return RecipientEntry{}, errors.New("recipient entries are a public key or { key = \"age1…\", name = \"…\" }")
+}
+
+// ValidRecipientName reports whether name can label a recipient: up to 128
+// printable characters, not only spaces.
+func ValidRecipientName(name string) bool {
+	return strings.TrimSpace(name) != "" && len(name) <= 128 && strings.IndexFunc(name, func(c rune) bool { return c < 0x20 || c == 0x7f }) < 0
 }
 
 // readRecipientNames returns the names given to recipients anywhere in the
@@ -102,7 +118,7 @@ func readRecipientNames(data []byte) (map[string]string, error) {
 	}
 	names, keys := map[string]string{}, map[string]string{}
 	for _, raw := range lists {
-		entries, err := parseRecipientEntries(raw)
+		entries, err := ParseRecipientEntries(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -131,31 +147,64 @@ func (f *File) RecipientName(recipient string) string {
 	return f.names[recipient]
 }
 
+// NameRecipients gives each unnamed recipient in the file the name lookup
+// returns for it, if any. Names already in the file win, and a name another
+// key already has is not reused.
+func (f *File) NameRecipients(lookup func(recipient string) string) {
+	used := map[string]bool{}
+	for _, name := range f.names {
+		used[name] = true
+	}
+	envs := f.Envs()
+	lists := make([]RecipientList, 0, 1+len(envs))
+	lists = append(lists, f.RecoveryRecipients)
+	for _, env := range envs {
+		lists = append(lists, f.Env[env].Recipients)
+	}
+	for _, list := range lists {
+		for _, r := range list {
+			if f.names[r] != "" {
+				continue
+			}
+			if name := lookup(r); ValidRecipientName(name) && !used[name] {
+				if f.names == nil {
+					f.names = map[string]string{}
+				}
+				f.names[r], used[name] = name, true
+			}
+		}
+	}
+}
+
 // named returns a list's entries with the names the file gives them.
-func (f *File) named(list []string) []recipientEntry {
-	out := make([]recipientEntry, len(list))
+func (f *File) named(list []string) []RecipientEntry {
+	out := make([]RecipientEntry, len(list))
 	for i, r := range list {
-		out[i] = recipientEntry{Key: r, Name: f.names[r]}
+		out[i] = RecipientEntry{Key: r, Name: f.names[r]}
 	}
 	return out
 }
 
-// tomlRecipients writes a recipients list. Named entries are inline tables,
-// one per line; a list without names stays on one line unless multiline.
-func tomlRecipients(entries []recipientEntry, multiline bool) string {
+// FormatRecipient writes one entry: the quoted key, or an inline table
+// when it has a name.
+func FormatRecipient(e RecipientEntry) string {
+	if e.Name == "" {
+		return strconv.Quote(e.Key)
+	}
+	return "{ key = " + strconv.Quote(e.Key) + ", name = " + strconv.Quote(e.Name) + " }"
+}
+
+// FormatRecipients writes a recipients list one entry per line, so entries
+// are easy to read, reorder and swap; "" for an empty list.
+func FormatRecipients(entries []RecipientEntry) string {
 	if len(entries) == 0 {
 		return ""
 	}
-	items := make([]string, len(entries))
-	for i, e := range entries {
-		items[i] = strconv.Quote(e.Key)
-		if e.Name != "" {
-			items[i] = "{ key = " + items[i] + ", name = " + strconv.Quote(e.Name) + " }"
-			multiline = true
-		}
+	var b strings.Builder
+	b.WriteString("[\n")
+	for _, e := range entries {
+		b.WriteString("  " + FormatRecipient(e) + ",\n")
 	}
-	if !multiline {
-		return "[" + strings.Join(items, ", ") + "]"
-	}
-	return "[\n  " + strings.Join(items, ",\n  ") + ",\n]"
+	b.WriteString("]")
+	return b.String()
 }

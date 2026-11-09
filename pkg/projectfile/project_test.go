@@ -381,11 +381,31 @@ func TestNamedRecipientsNewFileAndFallback(t *testing.T) {
 	if err != nil || got.RecipientName("age1aaa") != "mads" || got.Env["dev"].Key != e.Key || !slices.Equal(got.Env["dev"].Recipients, RecipientList{"age1aaa", "age1bbb"}) {
 		t.Fatalf("fallback lost names: %v\n%s", err, out)
 	}
-	// Plain lists stay plain strings on one line.
-	f = &File{Project: "a/b", Env: map[string]Env{"dev": {Access: "development", Recipients: []string{"age1aaa", "age1bbb"}}}}
+	if !strings.Contains(string(out), "recipients = [\n  { key = \"age1aaa\", name = \"mads\" },\n  \"age1bbb\",\n]\n") {
+		t.Fatalf("fallback list not one entry per line:\n%s", out)
+	}
+	// Every list is one entry per line, even with a single key.
+	f = &File{Project: "a/b", RecoveryRecipients: []string{"age1rec"}, Env: map[string]Env{"dev": {Access: "development", Recipients: []string{"age1aaa"}}}}
 	out, err = f.Marshal()
-	if err != nil || !strings.Contains(string(out), `recipients = ["age1aaa", "age1bbb"]`) {
+	if err != nil || !strings.Contains(string(out), "recipients = [\n  \"age1aaa\",\n]\n") || !strings.Contains(string(out), "recovery_recipients = [\n  \"age1rec\",\n]\n") {
 		t.Fatalf("new file: %v\n%s", err, out)
+	}
+}
+
+func TestNameRecipients(t *testing.T) {
+	f, err := Parse([]byte("project = \"a/b\"\n[env.dev]\naccess = \"development\"\nrecipients = [{ key = \"age1a\", name = \"kept\" }, \"age1b\", \"age1c\", \"age1d\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{"age1a": "other", "age1b": "laptop", "age1c": "kept", "age1d": "bad\nname"}
+	f.NameRecipients(func(r string) string { return names[r] })
+	out, err := f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "recipients = [\n  { key = \"age1a\", name = \"kept\" },\n  { key = \"age1b\", name = \"laptop\" },\n  \"age1c\",\n  \"age1d\",\n]\n"
+	if !strings.Contains(string(out), want) {
+		t.Fatalf("got:\n%s", out)
 	}
 }
 

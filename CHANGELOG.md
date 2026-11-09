@@ -1,3 +1,8 @@
+# v0.26.0
+
+- Write `recipients` and `recovery_recipients` lists one entry per line, even for a single key, so they are easy to read and swap.
+- Allow naming your own recipients in `~/.config/esec/age.toml` with the same `{ key = "age1…", name = "…" }` entries, including `developer_recipient`. `init`, `adopt`, `apply` and `recipients` name unnamed keys in `esec.toml` from it; this machine's developer key defaults to `user@host`. Names in `esec.toml` win. `esec identity list` shows the names.
+
 # v0.25.0
 
 - Allow naming recipients in `esec.toml`: entries of `recipients` and `recovery_recipients` may be `{ key = "age1…", name = "…" }` beside bare keys. Names are labels only and grant no access; `recipients` and `plan` show them, and rewrites keep them. Multi-line recipient lists are now edited in place instead of rewriting the whole file.

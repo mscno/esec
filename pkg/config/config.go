@@ -31,6 +31,10 @@ type Age struct {
 	DeveloperRecipient string   `toml:"developer_recipient,omitempty"`
 	YubiKeyRecipients  []string `toml:"yubikey_recipients,omitempty"`
 	RecoveryRecipients []string `toml:"recovery_recipients,omitempty"`
+
+	// names are the names age.toml gives recipients, by key. They are only
+	// labels: esec copies them into esec.toml so people can tell keys apart.
+	names map[string]string
 }
 
 // Save atomically writes non-secret machine preferences with private permissions.
@@ -245,7 +249,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&c.Age); err != nil {
+	if err := decodeAge(b, &c.Age); err != nil {
 		return c, fmt.Errorf("invalid age config: %w", err)
 	}
 	return c, nil
@@ -257,10 +261,7 @@ func (c Config) SaveAge() error {
 	if err != nil {
 		return err
 	}
-	b, err := toml.Marshal(c.Age)
-	if err != nil {
-		return err
-	}
+	b := encodeAge(c.Age)
 	if err = os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}
