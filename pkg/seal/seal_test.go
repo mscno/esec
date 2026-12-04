@@ -25,9 +25,9 @@ func keypair(t *testing.T) (pub, priv string) {
 
 func TestSealOpenRoundTrip(t *testing.T) {
 	pub, priv := keypair(t)
-	alice, _ := age.GenerateX25519Identity()
-	bob, _ := age.GenerateX25519Identity()
-	other, _ := age.GenerateX25519Identity()
+	alice, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
+	bob, _ := age.GenerateX25519Identity()   //nolint:staticcheck // classic X25519 test key
+	other, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	data, err := Seal(Payload{Project: "acme/store", Env: "prod", Guard: "touch", Private: priv}, alice.Recipient(), bob.Recipient())
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestKeyEncodings(t *testing.T) {
 }
 
 func TestEnvIdentities(t *testing.T) {
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	t.Setenv(EnvIdentity, id.String())
 	t.Setenv(EnvIdentityFile, "")
 	ids, err := EnvIdentities()

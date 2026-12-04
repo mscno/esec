@@ -28,8 +28,8 @@ func standaloneFixture(t *testing.T) (string, *age.X25519Identity, *age.X25519Id
 	t.Setenv("ESEC_PRIVATE_KEY_DEV", "")
 	t.Setenv("ESEC_PRIVATE_KEY", "")
 	t.Setenv("ESEC_VAULT_HOME", filepath.Join(dir, "vault"))
-	dev, _ := age.GenerateX25519Identity()
-	recovery, _ := age.GenerateX25519Identity()
+	dev, _ := age.GenerateX25519Identity()      //nolint:staticcheck // classic X25519 test key
+	recovery, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	identity := filepath.Join(dir, "dev.age")
 	if err := os.WriteFile(identity, []byte(dev.String()+"\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestStandaloneRecoveryAndNoPrivateKeyFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrong, _ := age.GenerateX25519Identity()
+	wrong, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	t.Setenv("ESEC_AGE_IDENTITY", wrong.String())
 	t.Setenv("ESEC_PRIVATE_KEY_DEV", p.Private)
 	if _, err := esec.ReadDocument(target, esec.ReadOptions{PrivateKey: p.Private}); err == nil {
@@ -163,7 +163,7 @@ func TestStandaloneProductionExcludesDeveloper(t *testing.T) {
 	cfg, _ := config.Load()
 	// Public test recipient: parsing performs no hardware interaction.
 	cfg.Age.YubiKeyRecipients = []string{plugin.EncodeRecipient("yubikey", []byte("synthetic-test-recipient")), plugin.EncodeRecipient("yubikey", []byte("synthetic-second-recipient"))}
-	machine, _ := age.GenerateX25519Identity()
+	machine, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	rs, err := defaultRecipients(cfg, true, []string{machine.Recipient().String()}, false)
 	if err != nil {
 		t.Fatal(err)

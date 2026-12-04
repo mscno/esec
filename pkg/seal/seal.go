@@ -27,6 +27,7 @@ import (
 	"filippo.io/age"
 	"filippo.io/age/armor"
 	"filippo.io/age/plugin"
+	"filippo.io/age/tag"
 	"github.com/mscno/esec/pkg/config"
 	"golang.org/x/crypto/curve25519"
 )
@@ -214,11 +215,26 @@ func Write(root, env string, data []byte) error {
 	return os.Rename(tmp.Name(), Path(root, env))
 }
 
+// IsYubiKeyRecipient reports whether s is a YubiKey public recipient:
+// a legacy age-plugin-yubikey recipient (age1yubikey1…), a tagged P-256
+// recipient (age1tag1…), or a hybrid post-quantum tagged recipient (age1tagpq1…).
+func IsYubiKeyRecipient(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.HasPrefix(s, "age1yubikey1") ||
+		strings.HasPrefix(s, "age1tag1") ||
+		strings.HasPrefix(s, "age1tagpq1")
+}
+
 // ParseRecipient parses one age recipient: X25519 (age1…), post-quantum
-// (age1pq1…), an SSH public key, or a plugin's (age1yubikey1…, age1se1…).
+// (age1pq1…), tagged hardware (age1tag1…, age1tagpq1…), an SSH public key,
+// or a plugin's (age1yubikey1…, age1se1…).
 func ParseRecipient(s string) (age.Recipient, error) {
 	s = strings.TrimSpace(s)
 	switch {
+	case strings.HasPrefix(s, "age1tagpq1"):
+		return tag.ParseHybridRecipient(s)
+	case strings.HasPrefix(s, "age1tag1"):
+		return tag.ParseRecipient(s) //nolint:staticcheck // support classic P-256 YubiKey slots alongside tagpq1
 	case strings.HasPrefix(s, "age1pq1"):
 		return age.ParseHybridRecipient(s)
 	case strings.HasPrefix(s, "ssh-"):
@@ -226,20 +242,20 @@ func ParseRecipient(s string) (age.Recipient, error) {
 	case pluginName(s) != "":
 		return plugin.NewRecipient(s, plugin.NewTerminalUI(func(string, ...any) {}, func(string, ...any) {}))
 	case strings.HasPrefix(s, "age1"):
-		return age.ParseX25519Recipient(s)
+		return age.ParseX25519Recipient(s) //nolint:staticcheck // support classic X25519 recipients alongside age1pq1
 	}
 	return nil, fmt.Errorf("not an age recipient: %.20q", s)
 }
 
 // pluginName returns the plugin of a recipient such as age1yubikey1…
-// ("yubikey"), or "" for a native one.
+// ("yubikey"), or "" for a native one (X25519, pq, tag, tagpq).
 func pluginName(recipient string) string {
 	rest, ok := strings.CutPrefix(recipient, "age1")
 	if !ok {
 		return ""
 	}
 	name, _, ok := strings.Cut(rest, "1")
-	if !ok || name == "" || name == "pq" {
+	if !ok || name == "" || name == "pq" || name == "tag" || name == "tagpq" {
 		return ""
 	}
 	return name

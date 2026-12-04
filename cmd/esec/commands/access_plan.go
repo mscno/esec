@@ -115,7 +115,7 @@ func validateAccessPolicy(env string, e projectfile.Env, cfg config.Config) erro
 		if _, err := seal.ParseRecipient(r); err != nil {
 			return fmt.Errorf("%s: invalid recipient: %w", env, err)
 		}
-		if strings.HasPrefix(r, "age1yubikey1") {
+		if seal.IsYubiKeyRecipient(r) {
 			hardware = true
 		}
 		if e.Access == "production" && r == cfg.Age.DeveloperRecipient {
@@ -250,7 +250,7 @@ func (p *AccessPlan) planEnvironment(name string, cfg config.Config) (Environmen
 		if slices.Contains(p.project.RecoveryRecipients, r) {
 			item.RecoveryRecipients = append(item.RecoveryRecipients, r)
 		}
-		if !strings.HasPrefix(r, "age1yubikey1") {
+		if !seal.IsYubiKeyRecipient(r) {
 			item.SoftwareRecipients = append(item.SoftwareRecipients, r)
 		}
 	}
@@ -366,7 +366,7 @@ func rejectDevelopmentRecipients(pf *projectfile.File, env, access string, rs []
 			continue
 		}
 		for _, r := range rs {
-			if !strings.HasPrefix(r, "age1yubikey1") && !slices.Contains(pf.RecoveryRecipients, r) && slices.Contains(e.Recipients, r) {
+			if !seal.IsYubiKeyRecipient(r) && !slices.Contains(pf.RecoveryRecipients, r) && slices.Contains(e.Recipients, r) {
 				return fmt.Errorf("%s: a software recipient already used by development environment %s cannot be a production deployment identity; create a separate identity, or declare an offline recovery identity in top-level recovery_recipients", env, name)
 			}
 		}

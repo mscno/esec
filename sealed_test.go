@@ -39,7 +39,7 @@ func TestDecryptWithSealedKey(t *testing.T) {
 	if _, err := EncryptFileInPlace(file); err != nil {
 		t.Fatal(err)
 	}
-	ci, _ := age.GenerateX25519Identity()
+	ci, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	data, err := seal.Seal(seal.Payload{Project: "acme/store", Env: "prod", Guard: "touch", Private: priv}, ci.Recipient())
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestDecryptWithSealedKey(t *testing.T) {
 		t.Fatalf("decrypt: %s %v", out, err)
 	}
 	// Another identity does not.
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	t.Setenv(seal.EnvIdentity, other.String())
 	if _, err := DecryptFile(file, repo, ""); err == nil {
 		t.Fatal("decrypted with an identity that is not a reader")

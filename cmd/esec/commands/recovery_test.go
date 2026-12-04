@@ -154,7 +154,7 @@ func TestPhraseRecoveryApplyAndRemovalNeverReaddsDefault(t *testing.T) {
 		t.Fatal("phrase recovery failed", err)
 	}
 	clear(data)
-	linux, _ := age.GenerateX25519Identity()
+	linux, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	pf, _ := projectfile.Load(root)
 	e := pf.Env["dev"]
 	e.Recipients = append(e.Recipients, linux.Recipient().String())

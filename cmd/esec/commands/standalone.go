@@ -509,7 +509,7 @@ func (c *RecipientsCmd) Run(ctx *cliCtx) error {
 	item.Sensitive = t.Access == "production" || len(item.Removed) > 0
 	if item.Access == "production" {
 		for _, r := range rs {
-			if !strings.HasPrefix(r, "age1yubikey1") {
+			if !seal.IsYubiKeyRecipient(r) {
 				item.SoftwareRecipients = append(item.SoftwareRecipients, r)
 			}
 		}

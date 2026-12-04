@@ -45,7 +45,7 @@ func TestPlanApplyNewMachineAndRemoval(t *testing.T) { //nolint:gocyclo // compl
 	if err != nil {
 		t.Fatal(err)
 	}
-	linux, err := age.GenerateX25519Identity()
+	linux, err := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestApplyPreparesEveryEnvironmentBeforeChangingFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newMachine, err := age.GenerateX25519Identity()
+	newMachine, err := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestAppliedRecordIsAuthenticatedAndMissingDeclarationFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestProductionPoliciesSeparateDeveloperAndDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	yubi := plugin.EncodeRecipient("yubikey", []byte("synthetic-recipient"))
-	deployment, err := age.GenerateX25519Identity()
+	deployment, err := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func nameRecipient(t *testing.T, path, key, name string) {
 func TestRecipientNamesLabelOutput(t *testing.T) {
 	root, dev, _, ctx := standaloneFixture(t)
 	initStandalone(t, root, ctx)
-	linux, err := age.GenerateX25519Identity()
+	linux, err := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	if err != nil {
 		t.Fatal(err)
 	}

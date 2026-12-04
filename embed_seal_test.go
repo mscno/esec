@@ -23,8 +23,8 @@ func TestDecryptFromFSWithEmbeddedSeal(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	fsys := fstest.MapFS{}
-	deploy, _ := age.GenerateX25519Identity()
-	other, _ := age.GenerateX25519Identity()
+	deploy, _ := age.GenerateHybridIdentity()
+	other, _ := age.GenerateHybridIdentity()
 	pf := &projectfile.File{Project: "acme/api"}
 	privs := map[string]string{}
 	for env, reader := range map[string]age.Recipient{"prod": deploy.Recipient(), "dev": other.Recipient()} {
@@ -83,8 +83,8 @@ func TestDecryptFromFSWithEmbeddedSeal(t *testing.T) {
 func TestStandaloneEmbeddedMetadataFailsClosed(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv(seal.EnvIdentityFile, "")
-	deploy, _ := age.GenerateX25519Identity()
-	other, _ := age.GenerateX25519Identity()
+	deploy, _ := age.GenerateHybridIdentity()
+	other, _ := age.GenerateHybridIdentity()
 	pub, priv, err := GenerateKeypair()
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestStandaloneEmbeddedMetadataFailsClosed(t *testing.T) {
 }
 
 func TestEmbeddedAuthenticatedAccessRecord(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

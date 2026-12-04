@@ -46,7 +46,7 @@ func guardedRepo(t *testing.T, guard string) {
 	if _, err := esec.EncryptFileInPlace(file); err != nil {
 		t.Fatal(err)
 	}
-	someone, _ := age.GenerateX25519Identity()
+	someone, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	data, err := seal.Seal(seal.Payload{Project: "acme/store", Env: "prod", Guard: guard, Private: priv}, someone.Recipient())
 	if err != nil {
 		t.Fatal(err)

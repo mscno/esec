@@ -156,7 +156,7 @@ type RecoveryExportCmd struct {
 
 // Run requires both a matching public recipient and explicit export confirmation.
 func (c *RecoveryExportCmd) Run(ctx *cliCtx) error {
-	if _, err := age.ParseX25519Recipient(c.ExpectRecipient); err != nil {
+	if _, err := age.ParseX25519Recipient(c.ExpectRecipient); err != nil { //nolint:staticcheck // recovery phrase derives classic X25519 identity
 		return errors.New("--expect-recipient must be the complete public recovery age recipient")
 	}
 	t, err := openRecoveryTerminal()

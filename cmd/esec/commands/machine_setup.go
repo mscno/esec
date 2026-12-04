@@ -102,7 +102,17 @@ func requireAlwaysTouch(list, recipient string) error {
 		if strings.Contains(line, "Touch policy:") {
 			policy = line
 		}
-		if line == recipient {
+		legacyMatch := false
+		if strings.HasPrefix(line, "#") {
+			field := strings.TrimSpace(strings.TrimPrefix(line, "#"))
+			if v, ok := strings.CutPrefix(field, "Legacy recipient:"); ok && strings.TrimSpace(v) == recipient {
+				legacyMatch = true
+			}
+			if v, ok := strings.CutPrefix(field, "Recipient:"); ok && strings.TrimSpace(v) == recipient {
+				legacyMatch = true
+			}
+		}
+		if line == recipient || legacyMatch {
 			if !strings.Contains(policy, "Touch policy: Always") {
 				return fmt.Errorf("YubiKey recipient does not require every touch (%s); create a new slot with age-plugin-yubikey --generate --touch-policy always; existing slots are not changed", policy)
 			}
@@ -171,7 +181,7 @@ func (c *IdentityCreateCmd) Run(ctx *cliCtx) error {
 	return nil
 }
 func createAgeIdentity(p string) (string, error) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 identity for broad age tool compatibility
 	if err != nil {
 		return "", err
 	}
@@ -259,17 +269,21 @@ func validateHardwareReferenceFile(hardwarePath string) error {
 
 func (c *MachineSetupCmd) verifyRecipients(ctx *cliCtx) error {
 	for _, r := range c.YubikeyRecipient {
-		name, _, e := plugin.ParseRecipient(r)
-		if e != nil || name != "yubikey" {
-			return errors.New("expected an age1yubikey1... public recipient, not a private identity or software recipient")
+		if !seal.IsYubiKeyRecipient(r) {
+			return errors.New("expected a YubiKey public recipient (age1tagpq1..., age1tag1..., or age1yubikey1...), not a private identity or software recipient")
 		}
-		if _, e = seal.ParseRecipient(r); e != nil {
+		if _, e := seal.ParseRecipient(r); e != nil {
 			return e
 		}
 		// Pasting a public key works without hardware. Verification is optional
 		// here and mandatory when discovering that YubiKey for decryption.
+		// age-plugin-yubikey 0.6+ requires --list-all to include 0.5.x slots;
+		// fall back to --list for older plugin binaries.
 		probe, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		output, e := exec.CommandContext(probe, "age-plugin-yubikey", "--list").Output()
+		output, e := exec.CommandContext(probe, "age-plugin-yubikey", "--list-all").Output()
+		if e != nil || len(output) == 0 {
+			output, e = exec.CommandContext(probe, "age-plugin-yubikey", "--list").Output()
+		}
 		cancel()
 		if e == nil && strings.Contains(string(output), r) {
 			if e = requireAlwaysTouch(string(output), r); e != nil {

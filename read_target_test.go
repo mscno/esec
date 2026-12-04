@@ -124,7 +124,7 @@ func TestSignedRecordCannotSilentlyDowngradeGuard(t *testing.T) {
 	root, priv := readFixture(t, "none")
 	pf, _ := projectfile.Load(root)
 	pub := pf.Env["production"].Key
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	data, err := seal.Seal(seal.Payload{Project: pf.Project, Env: "production", Guard: "touch", Private: priv}, id.Recipient())
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestSignedRecordCannotSilentlyDowngradeGuard(t *testing.T) {
 func TestWorkloadIdentityOpensGuardedSealWithoutDaemon(t *testing.T) {
 	root, priv := readFixture(t, "touch")
 	pf, _ := projectfile.Load(root)
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestWorkloadIdentityOpensGuardedSealWithoutDaemon(t *testing.T) {
 	if err != nil || info.Source != "workload_identity" || !strings.Contains(string(data), "TOKEN=hello") {
 		t.Fatalf("workload: %s %v", data, err)
 	}
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateX25519Identity() //nolint:staticcheck // classic X25519 test key
 	t.Setenv("ESEC_AGE_IDENTITY", other.String())
 	if _, err := ReadDocument(target, ReadOptions{}); err == nil {
 		t.Fatal("an unauthorized identity opened the seal")

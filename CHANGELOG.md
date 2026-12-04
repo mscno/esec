@@ -1,3 +1,8 @@
+# v0.27.0
+
+- Upgrade `filippo.io/age` to `v1.4.0` (plus `kong`, `golang.org/x/crypto`, `sys`, `term`, `text`) with native `filippo.io/age/tag` support for `age1tag1…` and post-quantum `age1tagpq1…` hardware recipients alongside legacy `age1yubikey1…`.
+- Support `age-plugin-yubikey` `v0.6.0` slot discovery: match both `# Recipient:` and `# Legacy recipient:` lines in `age-plugin-yubikey --identity`, and probe `--list-all` (with `--list` fallback) during `esec setup` so `0.5.x` and `0.6.x` always-touch YubiKey slots both decrypt and verify cleanly.
+
 # v0.26.0
 
 - Write `recipients` and `recovery_recipients` lists one entry per line, even for a single key, so they are easy to read and swap.

@@ -61,7 +61,8 @@ func YubiKeyReferences(output string, recipients []string) ([]string, error) {
 
 func yubiKeyReferences(output string, recipients, identities []string) ([]string, error) {
 	var refs []string
-	recipient, policy := "", ""
+	var slotRecipients []string
+	policy := ""
 	cached := false
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
@@ -70,13 +71,31 @@ func yubiKeyReferences(output string, recipients, identities []string) ([]string
 			if v, ok := strings.CutPrefix(field, "Touch policy:"); ok {
 				policy = strings.TrimSpace(v)
 			}
+			// age-plugin-yubikey 0.6+ emits both "# Recipient: age1tag(pq)1..." and
+			// "# Legacy recipient: age1yubikey1..." for a slot. Match either one.
 			if v, ok := strings.CutPrefix(field, "Recipient:"); ok {
-				recipient = strings.TrimSpace(v)
+				if r := strings.TrimSpace(v); r != "" {
+					slotRecipients = append(slotRecipients, r)
+				}
+			}
+			if v, ok := strings.CutPrefix(field, "Legacy recipient:"); ok {
+				if r := strings.TrimSpace(v); r != "" {
+					slotRecipients = append(slotRecipients, r)
+				}
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "AGE-PLUGIN-YUBIKEY-") {
-			if slices.Contains(recipients, recipient) || slices.Contains(identities, line) {
+			matched := slices.Contains(identities, line)
+			if !matched {
+				for _, sr := range slotRecipients {
+					if slices.Contains(recipients, sr) {
+						matched = true
+						break
+					}
+				}
+			}
+			if matched {
 				if policy == "Always" || strings.HasPrefix(policy, "Always ") {
 					name, _, err := plugin.ParseIdentity(line)
 					if err != nil || name != "yubikey" {
@@ -87,7 +106,7 @@ func yubiKeyReferences(output string, recipients, identities []string) ([]string
 					cached = true
 				}
 			}
-			recipient, policy = "", ""
+			slotRecipients, policy = nil, ""
 		}
 	}
 	if len(refs) == 0 && cached {
