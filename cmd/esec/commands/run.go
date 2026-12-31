@@ -15,18 +15,23 @@ import (
 
 // RunCmd decrypts a secrets file and runs a command with the environment variables.
 type RunCmd struct {
-	File         string   `arg:"" help:"File or Environment to decrypt" default:""`
-	Format       string   `help:"File format (ejson, env, eyaml, etoml)" default:"" short:"f" env:"ESEC_FORMAT"`
-	KeyFromStdin bool     `help:"Read the key from stdin" short:"k"`
-	KeyDir       string   `help:"Directory containing the '.esec-keyring' file" default:"." short:"d" env:"ESEC_KEY_DIR"`
-	PreserveEnv  []string `help:"Keep existing process values for these keys instead of decrypted defaults (repeat or comma-separate)"`
-	Explain      bool     `help:"Preview file, route, and variable sources without decrypting or executing"`
-	JSON         bool     `help:"With --explain, print public metadata as JSON"`
-	Command      []string `arg:"" optional:"" name:"command" help:"Command to run with the decrypted environment variables"`
+	File           string   `arg:"" help:"File or Environment to decrypt" default:""`
+	Format         string   `help:"File format (ejson, env, eyaml, etoml)" default:"" short:"f" env:"ESEC_FORMAT"`
+	Recovery       bool     `help:"Prompt privately for a recovery phrase; decrypt in memory without saving its identity"`
+	RecoveryFormat string   `default:"esec-v1" enum:"esec-v1,vault-v2" help:"Recovery phrase derivation format"`
+	KeyFromStdin   bool     `help:"Read the key from stdin" short:"k"`
+	KeyDir         string   `help:"Directory containing the '.esec-keyring' file" default:"." short:"d" env:"ESEC_KEY_DIR"`
+	PreserveEnv    []string `help:"Keep existing process values for these keys instead of decrypted defaults (repeat or comma-separate)"`
+	Explain        bool     `help:"Preview file, route, and variable sources without decrypting or executing"`
+	JSON           bool     `help:"With --explain, print public metadata as JSON"`
+	Command        []string `arg:"" optional:"" name:"command" help:"Command to run with the decrypted environment variables"`
 }
 
 // Run executes the run command, decrypting secrets and running the specified command.
 func (c *RunCmd) Run(ctx *cliCtx) error {
+	if c.Recovery && c.KeyFromStdin {
+		return fmt.Errorf("--recovery and --key-from-stdin are mutually exclusive")
+	}
 	// Validate that a command is specified
 	if len(c.Command) == 0 && !c.Explain {
 		return fmt.Errorf("no command to run: esec run <file or env> -- <command> [args...], for example: esec run prod -- ./server")
@@ -46,15 +51,12 @@ func (c *RunCmd) Run(ctx *cliCtx) error {
 	if err := validateCommand(c.Command); err != nil {
 		return err
 	}
-	key, err := readRunKey(c.KeyFromStdin)
-	if err != nil {
-		return err
-	}
-	data, err := esec.ReadDocument(target, esec.ReadOptions{KeyDir: c.KeyDir, PrivateKey: key})
+	data, err := c.readDocument(ctx, target)
 	if err != nil {
 		return err
 	}
 	envVars, err := esec.EnvVars(data, target.Format)
+	clear(data)
 	if err != nil {
 		return fmt.Errorf("could not convert secret document to environment variables")
 	}
@@ -71,18 +73,7 @@ func (c *RunCmd) Run(ctx *cliCtx) error {
 
 	// Create a command to run
 	cmd := exec.Command(c.Command[0], c.Command[1:]...)
-
-	// Set up environment variables
-	cmd.Env = os.Environ() // Start with current environment
-	for k, v := range envVars {
-		if _, exists := os.LookupEnv(k); exists && slices.Contains(plan.PreserveEnv, k) {
-			continue
-		}
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
-	}
-	if plan.EnvironmentVariable != "" {
-		cmd.Env = append(cmd.Env, plan.EnvironmentVariable+"="+plan.Environment)
-	}
+	cmd.Env = buildRunEnv(envVars, plan)
 
 	// Connect stdin, stdout, stderr for full terminal support
 	cmd.Stdin = os.Stdin
@@ -142,6 +133,32 @@ func (c *RunCmd) Run(ctx *cliCtx) error {
 		ctx.Logger.Debug("command completed successfully")
 		return nil
 	}
+}
+
+func buildRunEnv(envVars map[string]string, plan *runPlan) []string {
+	env := os.Environ()
+	for k, v := range envVars {
+		if _, exists := os.LookupEnv(k); exists && slices.Contains(plan.PreserveEnv, k) {
+			continue
+		}
+		env = append(env, fmt.Sprintf("%s=%s", k, v))
+	}
+	if plan.EnvironmentVariable != "" {
+		env = append(env, plan.EnvironmentVariable+"="+plan.Environment)
+	}
+	return env
+}
+
+func (c *RunCmd) readDocument(ctx *cliCtx, target *esec.ReadTarget) ([]byte, error) {
+	if c.Recovery {
+		ctx.Logger.Debug("using offline recovery phrase for decryption", "format", c.RecoveryFormat)
+		return readRecoveryTarget(target, c.RecoveryFormat)
+	}
+	key, err := readRunKey(c.KeyFromStdin)
+	if err != nil {
+		return nil, err
+	}
+	return esec.ReadDocument(target, esec.ReadOptions{KeyDir: c.KeyDir, PrivateKey: key})
 }
 
 // validateCommand checks if the command is safe to execute

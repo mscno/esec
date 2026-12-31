@@ -11,6 +11,7 @@ import (
 
 	"filippo.io/age"
 	"filippo.io/age/plugin"
+	"github.com/alecthomas/kong"
 	"github.com/mscno/esec"
 	"github.com/mscno/esec/pkg/config"
 	"github.com/mscno/esec/pkg/projectfile"
@@ -334,5 +335,168 @@ func TestRecoveryImportChecksPassphraseAndExpectedRecipient(t *testing.T) {
 	after, _ = config.Load()
 	if !slices.Contains(after.Age.RecoveryRecipients, id.Recipient().String()) || !slices.Equal(before.Age.IdentityFiles, after.Age.IdentityFiles) {
 		t.Fatal("import must register only a public default")
+	}
+}
+
+func TestRunWithRecoveryPhrase(t *testing.T) {
+	root, dev, _, ctx := standaloneFixture(t)
+	phrase, _ := bip39.NewMnemonic(make([]byte, 32))
+	id, err := recovery.Derive(phrase, "synthetic", recovery.Format)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := config.Load()
+	cfg.Age.RecoveryRecipients = []string{id.Recipient().String()}
+	if err := cfg.SaveAge(); err != nil {
+		t.Fatal(err)
+	}
+	initStandalone(t, root, ctx)
+	t.Chdir(root)
+	beforeCfg, _ := config.Load()
+
+	// Even with a valid developer identity configured and in the environment,
+	// a wrong recovery passphrase must fail without falling back or executing.
+	t.Setenv("ESEC_AGE_IDENTITY", dev.String())
+	marker := filepath.Join(root, "must-not-run")
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{answers: []string{phrase, "wrong"}})
+	err = (&RunCmd{
+		File:           "dev",
+		Recovery:       true,
+		RecoveryFormat: recovery.Format,
+		Command:        []string{"sh", "-c", "touch " + marker},
+	}).Run(ctx)
+	if err == nil {
+		t.Fatal("wrong recovery passphrase fell back to local identity")
+	}
+	if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal("child command ran after failed recovery")
+	}
+
+	// Correct phrase/passphrase injects decrypted secrets without touching local config.
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{answers: []string{phrase, "synthetic"}})
+	output, errs := captureOutput(func() error {
+		return (&RunCmd{
+			File:           "dev",
+			Recovery:       true,
+			RecoveryFormat: recovery.Format,
+			Command:        []string{"sh", "-c", `printf '%s' "$DATABASE_URL"`},
+		}).Run(ctx)
+	})
+	if errs != "" || output != "synthetic-dev" {
+		t.Fatalf("got output=%q errs=%q, want %q", output, errs, "synthetic-dev")
+	}
+
+	// --preserve-env and child exit code propagation work with --recovery.
+	t.Setenv("DATABASE_URL", "override-value")
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{answers: []string{phrase, "synthetic"}})
+	var runErr error
+	output, _ = captureOutput(func() error {
+		runErr = (&RunCmd{
+			File:           "dev",
+			Recovery:       true,
+			RecoveryFormat: recovery.Format,
+			PreserveEnv:    []string{"DATABASE_URL"},
+			Command:        []string{"sh", "-c", `printf '%s' "$DATABASE_URL"; exit 7`},
+		}).Run(ctx)
+		return nil
+	})
+	var exitErr *ExitError
+	if !errors.As(runErr, &exitErr) || exitErr.Code != 7 || output != "override-value" {
+		t.Fatalf("got output=%q err=%v, want override-value and exit 7", output, runErr)
+	}
+
+	// Mutually exclusive with --key-from-stdin; must fail before prompting.
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{})
+	if err := (&RunCmd{File: "dev", Recovery: true, KeyFromStdin: true, Command: []string{"true"}}).Run(ctx); err == nil {
+		t.Fatal("--recovery and --key-from-stdin accepted together")
+	}
+
+	// --explain previews without prompting or running the command.
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{})
+	output, errs = captureOutput(func() error {
+		return (&RunCmd{File: "dev", Recovery: true, Explain: true, Command: []string{"nonexistent-must-not-run"}}).Run(ctx)
+	})
+	if errs != "" || !strings.Contains(output, "DATABASE_URL") || strings.Contains(output, "synthetic-dev") {
+		t.Fatalf("unexpected explain output=%q errs=%q", output, errs)
+	}
+
+	afterCfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(beforeCfg.Age.IdentityFiles, afterCfg.Age.IdentityFiles) || !slices.Equal(beforeCfg.Age.RecoveryRecipients, afterCfg.Age.RecoveryRecipients) {
+		t.Fatal("run --recovery modified local configuration")
+	}
+}
+
+func TestRunWithRecoveryRejectsUnsealedAndSupportsVaultV2(t *testing.T) {
+	root, _, _, ctx := standaloneFixture(t)
+	pub, priv, err := esec.GenerateKeypair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, ".env.dev")
+	if err := os.WriteFile(file, []byte("ESEC_PUBLIC_KEY="+pub+"\nTOKEN=synthetic-legacy\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := esec.EncryptFileInPlace(file); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+
+	// Unsealed file must fail before prompting the recovery terminal.
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{})
+	if err := (&RunCmd{File: "dev", Recovery: true, RecoveryFormat: recovery.Format, Command: []string{"true"}}).Run(ctx); err == nil {
+		t.Fatal("unsealed file accepted for recovery run")
+	}
+
+	// Legacy Vault v2 seal opens cleanly with --recovery --recovery-format vault-v2.
+	phrase, _ := bip39.NewMnemonic(make([]byte, 32))
+	id, err := recovery.Derive(phrase, "", recovery.VaultFormat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf := &projectfile.File{Project: "test/app", Env: map[string]projectfile.Env{"dev": {Key: pub}}}
+	if err := pf.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := seal.Seal(seal.Payload{Project: "test/app", Env: "dev", Private: priv}, id.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seal.Write(root, "dev", sealed); err != nil {
+		t.Fatal(err)
+	}
+	useRecoveryTerminal(t, &syntheticRecoveryTerminal{answers: []string{phrase, ""}})
+	output, errs := captureOutput(func() error {
+		return (&RunCmd{
+			File:           "dev",
+			Recovery:       true,
+			RecoveryFormat: recovery.VaultFormat,
+			Command:        []string{"sh", "-c", `printf '%s' "$TOKEN"`},
+		}).Run(ctx)
+	})
+	if errs != "" || output != "synthetic-legacy" {
+		t.Fatalf("got output=%q errs=%q, want synthetic-legacy", output, errs)
+	}
+}
+
+func TestRunRecoveryFlagParsing(t *testing.T) {
+	for _, args := range [][]string{
+		{"run", "production", "--recovery", "--", "./deploy", "--stage", "production"},
+		{"run", "--recovery", "production", "--", "./deploy", "--stage", "production"},
+		{"run", "production", "--recovery", "--recovery-format", "vault-v2", "--", "./deploy"},
+	} {
+		var c cli
+		p, err := kong.New(&c, kong.Vars{"version": "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Parse(args); err != nil {
+			t.Fatalf("parse %q failed: %v", args, err)
+		}
+		if !c.Run.Recovery || c.Run.File != "production" || len(c.Run.Command) == 0 || c.Run.Command[0] != "./deploy" {
+			t.Fatalf("unexpected parse for %q: %+v", args, c.Run)
+		}
 	}
 }

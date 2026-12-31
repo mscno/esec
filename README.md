@@ -423,9 +423,10 @@ machine defaults. A manually authored TOML declaration is used exactly as writte
 Recover without installing any private identity:
 
 ```sh
-esec recovery verify production       # in-memory check; prints no secrets
-esec decrypt production --recovery    # plaintext to stdout; source file unchanged
-esec apply --env dev,test --recovery   # recover access by applying a reviewed plan
+esec recovery verify production              # in-memory check; prints no secrets
+esec decrypt production --recovery           # plaintext to stdout; source file unchanged
+esec run production --recovery -- ./deploy   # inject values in memory; no plaintext on stdout
+esec apply --env dev,test --recovery         # recover access by applying a reviewed plan
 ```
 
 Each asks privately for the words and passphrase. An empty passphrase works only
@@ -451,7 +452,7 @@ key: it replaces the need to type the phrase/passphrase, so keep it offline.
 
 For an **old Vault v2 root phrase**, use `--format vault-v2` with the recovery
 subcommands, or `--recovery-format vault-v2` with `decrypt --recovery`,
-`apply --recovery`, or `adopt --recovery`. This reproduces the old root recipient and its exact passphrase
+`run --recovery`, `apply --recovery`, or `adopt --recovery`. This reproduces the old root recipient and its exact passphrase
 bytes. It can open age seals addressed to that root; it does not reconstruct the
 separate random user identity or decode arbitrary old Vault archives. New
 `esec-v1` recovery uses a different, versioned derivation. Do not guess between

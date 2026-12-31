@@ -1,3 +1,7 @@
+# v0.28.0
+
+- Add `--recovery` and `--recovery-format` to `esec run` to decrypt with an offline 24-word recovery phrase in memory via the hidden controlling terminal prompt and inject environment variables directly into the child process without writing plaintext to stdout or disk, saving an identity, or falling back to local credentials.
+
 # v0.27.0
 
 - Upgrade `filippo.io/age` to `v1.4.0` (plus `kong`, `golang.org/x/crypto`, `sys`, `term`, `text`) with native `filippo.io/age/tag` support for `age1tag1…` and post-quantum `age1tagpq1…` hardware recipients alongside legacy `age1yubikey1…`.

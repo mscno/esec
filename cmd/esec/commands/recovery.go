@@ -262,6 +262,10 @@ func readRecoveryDocument(file, fileFormat, recoveryFormat string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
+	return readRecoveryTarget(target, recoveryFormat)
+}
+
+func readRecoveryTarget(target *esec.ReadTarget, recoveryFormat string) ([]byte, error) {
 	if target.Seal == "" {
 		return nil, errors.New("this file has no age-sealed environment key; recover its legacy key and migrate it first")
 	}
