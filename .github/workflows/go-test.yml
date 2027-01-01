@@ -65,7 +65,7 @@ jobs:
               with:
                   go-version: "${{ steps.gover.outputs.goversion }}"
             - name: golangci-lint
-              uses: golangci/golangci-lint-action@v9
+              uses: golangci/golangci-lint-action@v10
               with:
                   # Keep in step with mise.toml.
                   version: v2.15.0
